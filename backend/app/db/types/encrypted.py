@@ -33,7 +33,7 @@ from app.core.logging import get_logger
 logger = get_logger(__name__)
 
 
-class EncryptedType(TypeDecorator):
+class EncryptedType(TypeDecorator[String]):
     """
     Transparent field-level encryption for SQLAlchemy models.
 
