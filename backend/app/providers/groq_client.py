@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncGenerator, Iterable, Sequence
+from collections.abc import AsyncGenerator, Iterable, Mapping, Sequence
 from typing import Any, cast
 
 import groq
@@ -338,12 +338,16 @@ class GroqClient:
         if system_prompt:
             result.append({"role": "system", "content": system_prompt})
         for msg in messages:
-            role = str(getattr(msg, "role", None) or getattr(msg, "type", "user") or "user")
+            if isinstance(msg, Mapping):
+                role = str(msg.get("role") or msg.get("type") or "user")
+                content = msg.get("content", "")
+            else:
+                role = str(getattr(msg, "role", None) or getattr(msg, "type", "user") or "user")
+                content = getattr(msg, "content", "")
             if role == "human":
                 role = "user"
             elif role == "ai":
                 role = "assistant"
-            content = getattr(msg, "content", "")
             if isinstance(content, list):
                 content = "".join(
                     part.get("text", "") if isinstance(part, dict) else str(part)
