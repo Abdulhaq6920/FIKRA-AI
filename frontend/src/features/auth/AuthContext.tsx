@@ -82,11 +82,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (options?.successDelayMs) {
         await new Promise((resolve) => setTimeout(resolve, options.successDelayMs));
       }
-      if (me.is_platform_admin || me.organization_role === "org_admin") {
-        router.push("/admin");
-      } else {
-        router.push("/chat");
-      }
+      // Every successful login starts in chat, regardless of role or the
+      // protected page visited in a previous session.
+      router.replace("/chat");
     },
     [router]
   );
