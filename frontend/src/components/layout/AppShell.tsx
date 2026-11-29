@@ -90,6 +90,8 @@ export function AppShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationsLoading, setConversationsLoading] = useState(false);
+  const [conversationsError, setConversationsError] = useState<string | null>(null);
   const [convPage, setConvPage] = useState(1);
   const [convTotal, setConvTotal] = useState(0);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -126,18 +128,33 @@ export function AppShell({
   // Load conversations when on chat page
   const loadConversations = useCallback(async () => {
     if (!isOnChat) return;
+    setConversationsLoading(true);
+    setConversationsError(null);
     try {
       const result = await chatApi.listConversations(convPage, CONV_PAGE_SIZE);
       setConversations(result.items);
       setConvTotal(result.total);
-    } catch {
-      // non-fatal
+    } catch (cause) {
+      setConversationsError(errorText(cause, "Could not load your conversations."));
+    } finally {
+      setConversationsLoading(false);
     }
   }, [isOnChat, convPage]);
 
   useEffect(() => {
     loadConversations();
   }, [loadConversations, conversationRefreshTrigger]);
+
+  useEffect(() => {
+    if (!isOnChat) return;
+    const refresh = () => void loadConversations();
+    window.addEventListener("fikra:conv-refresh", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("fikra:conv-refresh", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [isOnChat, loadConversations]);
 
   // Coming back to chat always restarts at the newest page.
   useEffect(() => {
@@ -359,7 +376,22 @@ export function AppShell({
             role="list"
             className="flex-1 overflow-y-auto px-2 pb-2 space-y-0.5"
           >
-            {conversations.length === 0 ? (
+            {conversationsError && conversations.length === 0 ? (
+              <div className="px-2 py-4 text-center" role="alert">
+                <p className="text-xs text-red-300">{conversationsError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadConversations()}
+                  className="mt-2 rounded-md px-2 py-1 text-xs text-brand-300 hover:bg-surface-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : conversations.length === 0 && conversationsLoading ? (
+              <p className="text-xs text-surface-600 text-center py-4 px-2">
+                Loading conversations…
+              </p>
+            ) : conversations.length === 0 ? (
               <p className="text-xs text-surface-600 text-center py-4 px-2">
                 No conversations yet
               </p>

@@ -277,6 +277,7 @@ class RAGService:
         organization_id: uuid.UUID,
         *,
         include_restricted: bool = False,
+        exclude_message_id: uuid.UUID | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Stream the answer token-by-token.
@@ -288,7 +289,11 @@ class RAGService:
         start_total = time.perf_counter()
         with stage_span("load_context"):
             await self._load_conversation(conversation_id, user_id, organization_id)
-            recent_messages = await self._load_recent_messages(conversation_id, organization_id)
+            recent_messages = await self._load_recent_messages(
+                conversation_id,
+                organization_id,
+                exclude_message_id=exclude_message_id,
+            )
 
         t_retrieval = time.perf_counter()
         with stage_span("retrieve", top_k=settings.rag_retrieval_candidates):
@@ -366,16 +371,18 @@ class RAGService:
         self,
         conversation_id: uuid.UUID,
         organization_id: uuid.UUID,
+        *,
+        exclude_message_id: uuid.UUID | None = None,
     ) -> list[Message]:
         """Load the N most recent messages for context assembly."""
+        statement = select(Message).where(
+            Message.conversation_id == conversation_id,
+            Message.organization_id == organization_id,
+        )
+        if exclude_message_id is not None:
+            statement = statement.where(Message.id != exclude_message_id)
         result = await self._db.execute(
-            select(Message)
-            .where(
-                Message.conversation_id == conversation_id,
-                Message.organization_id == organization_id,
-            )
-            .order_by(Message.created_at.desc())
-            .limit(settings.max_context_messages)
+            statement.order_by(Message.created_at.desc()).limit(settings.max_context_messages)
         )
         # Return in chronological order
         return list(reversed(result.scalars().all()))

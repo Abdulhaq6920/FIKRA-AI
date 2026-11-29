@@ -544,10 +544,13 @@ export default function ChatPage() {
 
     if (!override) setInput("");
     setRetryQuestion(null);
+    const retryMessageId = override ? failedTempIdRef.current : null;
     if (failedTempIdRef.current) {
       const failedId = failedTempIdRef.current;
       failedTempIdRef.current = null;
-      setMessages((prev) => prev.filter((msg) => msg.id !== failedId));
+      if (retryMessageId) {
+        setMessages((prev) => prev.filter((msg) => msg.id !== failedId));
+      }
     }
     setSendingSessions((previous) => ({ ...previous, [convId]: true }));
     setSessionError(convId, null);
@@ -560,7 +563,7 @@ export default function ChatPage() {
 
     // Optimistic user message
     const tempMsg: Message = {
-      id: `temp-${Date.now()}`,
+      id: retryMessageId ?? crypto.randomUUID(),
       role: "user",
       content: question,
       citations: null,
@@ -572,7 +575,12 @@ export default function ChatPage() {
     try {
       const controller = new AbortController();
       streamControllersRef.current[convId] = controller;
-      const stream = await chatApi.askStream(question, convId, controller.signal);
+      const stream = await chatApi.askStream(
+        question,
+        convId,
+        tempMsg.id,
+        controller.signal
+      );
       const reader = stream.getReader();
       const decoder = new TextDecoder();
       let accumulated = "";

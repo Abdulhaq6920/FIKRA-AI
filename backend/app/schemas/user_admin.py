@@ -6,12 +6,14 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import EmailStr, Field, model_validator
+
+from app.schemas.base import ApiSchema
 
 AdminRole = Literal["admin", "member"]
 
 
-class AdminUserOut(BaseModel):
+class AdminUserOut(ApiSchema):
     """A user as seen by an organization admin. Never includes credentials."""
 
     id: uuid.UUID
@@ -25,14 +27,14 @@ class AdminUserOut(BaseModel):
     is_self: bool
 
 
-class AdminUserListResponse(BaseModel):
+class AdminUserListResponse(ApiSchema):
     items: list[AdminUserOut]
     total: int
     page: int
     page_size: int
 
 
-class AdminMemberOut(BaseModel):
+class AdminMemberOut(ApiSchema):
     """A member row as surfaced on the admin overview and member list."""
 
     id: uuid.UUID
@@ -43,21 +45,21 @@ class AdminMemberOut(BaseModel):
     joined_at: datetime
 
 
-class AdminMemberListOut(BaseModel):
+class AdminMemberListOut(ApiSchema):
     items: list[AdminMemberOut]
     total: int
     page: int
     page_size: int
 
 
-class AdminUserCreate(BaseModel):
+class AdminUserCreate(ApiSchema):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=8, max_length=128)
     role: AdminRole = "member"
 
 
-class AdminUserUpdate(BaseModel):
+class AdminUserUpdate(ApiSchema):
     full_name: str | None = Field(default=None, min_length=1, max_length=255)
     role: AdminRole | None = None
     is_active: bool | None = None
@@ -69,5 +71,5 @@ class AdminUserUpdate(BaseModel):
         return self
 
 
-class AdminPasswordReset(BaseModel):
+class AdminPasswordReset(ApiSchema):
     new_password: str = Field(min_length=8, max_length=128)

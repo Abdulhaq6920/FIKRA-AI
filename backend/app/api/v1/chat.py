@@ -333,13 +333,43 @@ async def ask_stream(
     async def event_stream() -> AsyncIterator[str]:
         answer_parts: list[str] = []
         client_disconnected = False
+        user_message_id = body.client_message_id or uuid.uuid4()
         try:
+            conversation = await _get_conv_or_404(body.conversation_id, user.id, org_id, db)
+            user_message = await db.scalar(
+                select(Message).where(
+                    Message.id == user_message_id,
+                    Message.conversation_id == body.conversation_id,
+                    Message.organization_id == org_id,
+                    Message.user_id == user.id,
+                )
+            )
+            if (
+                user_message is None
+                or user_message.role != MessageRole.USER
+                or user_message.content != body.question
+            ):
+                if user_message is not None:
+                    user_message_id = uuid.uuid4()
+                user_message = Message(
+                    id=user_message_id,
+                    conversation_id=body.conversation_id,
+                    organization_id=org_id,
+                    user_id=user.id,
+                    role=MessageRole.USER,
+                    content=body.question,
+                )
+                db.add(user_message)
+                conversation.message_count += 1
+                await db.commit()
+
             async for chunk in rag.answer_stream(
                 question=body.question,
                 conversation_id=body.conversation_id,
                 user_id=user.id,
                 organization_id=org_id,
                 include_restricted=role == OrgRole.ORG_ADMIN,
+                exclude_message_id=user_message_id,
             ):
                 if cancel_event.is_set() or await request.is_disconnected():
                     client_disconnected = True
@@ -366,13 +396,6 @@ async def ask_stream(
                     }
                     for citation in result.citations
                 ]
-                user_message = Message(
-                    conversation_id=body.conversation_id,
-                    organization_id=org_id,
-                    user_id=user.id,
-                    role=MessageRole.USER,
-                    content=body.question,
-                )
                 assistant_message = Message(
                     conversation_id=body.conversation_id,
                     organization_id=org_id,
@@ -385,7 +408,7 @@ async def ask_stream(
                     latency_ms=result.latency_ms,
                     citations=citations_data or None,
                 )
-                db.add_all([user_message, assistant_message])
+                db.add(assistant_message)
                 # Flush so the usage record can reference the assistant message.
                 await db.flush()
 
@@ -406,14 +429,14 @@ async def ask_stream(
 
                 conversation = await db.get(Conversation, body.conversation_id)
                 if conversation:
-                    conversation.message_count += 2
+                    conversation.message_count += 1
                 await db.commit()
 
                 # Final metadata event so the client can show citations and
                 # use the real message IDs (feedback) without reloading.
                 meta_event = {
                     "meta": {
-                        "user_message_id": str(user_message.id),
+                        "user_message_id": str(user_message_id),
                         "assistant_message_id": str(assistant_message.id),
                         "model_used": assistant_message.model_used,
                         "citations": citations_data,

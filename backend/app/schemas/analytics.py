@@ -5,12 +5,12 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel
+from app.schemas.base import ApiSchema
 
 # ─── Shared analytics ─────────────────────────────────────────────────────
 
 
-class AnalyticsSummary(BaseModel):
+class AnalyticsSummary(ApiSchema):
     total_questions: int = 0
     total_conversations: int = 0
     total_tokens: int = 0
@@ -29,7 +29,7 @@ class AnalyticsSummary(BaseModel):
     negative_feedback: int | None = None
 
 
-class DailyPoint(BaseModel):
+class DailyPoint(ApiSchema):
     date: date
     questions: int
     tokens: int
@@ -38,13 +38,13 @@ class DailyPoint(BaseModel):
     cost_usd: float = 0.0
 
 
-class SourceStat(BaseModel):
+class SourceStat(ApiSchema):
     document_id: str | None = None
     document_title: str
     citations: int
 
 
-class UserAnalyticsRow(BaseModel):
+class UserAnalyticsRow(ApiSchema):
     user_id: uuid.UUID
     full_name: str
     email: str
@@ -62,7 +62,7 @@ class UserAnalyticsRow(BaseModel):
     last_active_at: datetime | None = None
 
 
-class UserAnalyticsListResponse(BaseModel):
+class UserAnalyticsListResponse(ApiSchema):
     items: list[UserAnalyticsRow]
     total: int
     page: int
@@ -72,7 +72,7 @@ class UserAnalyticsListResponse(BaseModel):
 # ─── Question explorer ────────────────────────────────────────────────────
 
 
-class QuestionFeedbackOut(BaseModel):
+class QuestionFeedbackOut(ApiSchema):
     id: uuid.UUID
     feedback_type: str
     comment: str | None
@@ -80,7 +80,7 @@ class QuestionFeedbackOut(BaseModel):
     created_at: datetime
 
 
-class FeedbackListOut(BaseModel):
+class FeedbackListOut(ApiSchema):
     """Paged admin feedback queue."""
 
     items: list[QuestionFeedbackOut]
@@ -89,7 +89,7 @@ class FeedbackListOut(BaseModel):
     page_size: int
 
 
-class CitationSourceOut(BaseModel):
+class CitationSourceOut(ApiSchema):
     source_number: int
     document_id: str | None = None
     document_title: str
@@ -108,7 +108,7 @@ class CitationSourceOut(BaseModel):
     chunk_token_count: int | None = None
 
 
-class QuestionListItem(BaseModel):
+class QuestionListItem(ApiSchema):
     model_config = {"protected_namespaces": ()}
 
     id: uuid.UUID
@@ -130,14 +130,14 @@ class QuestionListItem(BaseModel):
     feedback_count: int = 0
 
 
-class QuestionListResponse(BaseModel):
+class QuestionListResponse(ApiSchema):
     items: list[QuestionListItem]
     total: int
     page: int
     page_size: int
 
 
-class FlowStep(BaseModel):
+class FlowStep(ApiSchema):
     stage: str
     label: str
     status: str
@@ -145,7 +145,7 @@ class FlowStep(BaseModel):
     detail: str | None = None
 
 
-class QuestionDetailOut(BaseModel):
+class QuestionDetailOut(ApiSchema):
     model_config = {"protected_namespaces": ()}
 
     id: uuid.UUID
@@ -170,7 +170,7 @@ class QuestionDetailOut(BaseModel):
     flow: list[FlowStep]
 
 
-class RecentQuestion(BaseModel):
+class RecentQuestion(ApiSchema):
     model_config = {"protected_namespaces": ()}
 
     id: uuid.UUID
@@ -192,21 +192,21 @@ class RecentQuestion(BaseModel):
 # ─── Analytics responses ──────────────────────────────────────────────────
 
 
-class PersonalAnalyticsOut(BaseModel):
+class PersonalAnalyticsOut(ApiSchema):
     summary: AnalyticsSummary
     daily: list[DailyPoint]
     top_sources: list[SourceStat]
     recent_questions: list[RecentQuestion]
 
 
-class OrgAnalyticsOut(BaseModel):
+class OrgAnalyticsOut(ApiSchema):
     summary: AnalyticsSummary
     daily: list[DailyPoint]
     top_sources: list[SourceStat]
     users: UserAnalyticsListResponse
 
 
-class UserAnalyticsDetailOut(BaseModel):
+class UserAnalyticsDetailOut(ApiSchema):
     user: UserAnalyticsRow
     summary: AnalyticsSummary
     daily: list[DailyPoint]
@@ -217,7 +217,7 @@ class UserAnalyticsDetailOut(BaseModel):
 # ─── Admin dashboard overview ──────────────────────────────────────────────
 
 
-class AdminUserSummaryOut(BaseModel):
+class AdminUserSummaryOut(ApiSchema):
     """A single organization member as surfaced on the admin overview."""
 
     id: uuid.UUID
@@ -227,7 +227,7 @@ class AdminUserSummaryOut(BaseModel):
     created_at: datetime
 
 
-class AdminFailedJobOut(BaseModel):
+class AdminFailedJobOut(ApiSchema):
     id: uuid.UUID
     document_id: uuid.UUID
     document_title: str
@@ -236,7 +236,7 @@ class AdminFailedJobOut(BaseModel):
     updated_at: datetime
 
 
-class AdminOverviewOut(BaseModel):
+class AdminOverviewOut(ApiSchema):
     """Live tenant-scoped dashboard counters + latest failed documents."""
 
     total_users: int = 0
@@ -253,7 +253,7 @@ class AdminOverviewOut(BaseModel):
 # ─── Question explorer ────────────────────────────────────────────────────
 
 
-class AdminDocumentRow(BaseModel):
+class AdminDocumentRow(ApiSchema):
     id: uuid.UUID
     title: str
     original_filename: str
@@ -272,14 +272,14 @@ class AdminDocumentRow(BaseModel):
     updated_at: datetime
 
 
-class AdminDocumentListResponse(BaseModel):
+class AdminDocumentListResponse(ApiSchema):
     items: list[AdminDocumentRow]
     total: int
     page: int
     page_size: int
 
 
-class DocumentJobOut(BaseModel):
+class DocumentJobOut(ApiSchema):
     id: uuid.UUID
     status: str
     attempt_number: int
@@ -289,7 +289,7 @@ class DocumentJobOut(BaseModel):
     completed_at: datetime | None = None
 
 
-class DocumentChunkPreview(BaseModel):
+class DocumentChunkPreview(ApiSchema):
     id: uuid.UUID
     chunk_index: int
     page_number: int | None = None

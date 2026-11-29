@@ -5,18 +5,20 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
+
+from app.schemas.base import ApiSchema
 
 
-class ConversationCreate(BaseModel):
+class ConversationCreate(ApiSchema):
     title: str = Field(default="New Conversation", max_length=512)
 
 
-class ConversationUpdate(BaseModel):
+class ConversationUpdate(ApiSchema):
     title: str = Field(max_length=512)
 
 
-class ConversationOut(BaseModel):
+class ConversationOut(ApiSchema):
     id: uuid.UUID
     title: str
     message_count: int
@@ -26,7 +28,7 @@ class ConversationOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class ConversationListOut(BaseModel):
+class ConversationListOut(ApiSchema):
     """Paginated conversation page (newest first)."""
 
     items: list[ConversationOut]
@@ -35,12 +37,13 @@ class ConversationListOut(BaseModel):
     page_size: int
 
 
-class ChatRequest(BaseModel):
+class ChatRequest(ApiSchema):
     question: str = Field(min_length=1, max_length=4000)
     conversation_id: uuid.UUID
+    client_message_id: uuid.UUID | None = None
 
 
-class CitationOut(BaseModel):
+class CitationOut(ApiSchema):
     source_number: int
     document_id: str
     document_title: str
@@ -54,7 +57,7 @@ class CitationOut(BaseModel):
     similarity: float | None = None
 
 
-class ChatResponse(BaseModel):
+class ChatResponse(ApiSchema):
     model_config = {"protected_namespaces": ()}
 
     answer: str
@@ -67,7 +70,7 @@ class ChatResponse(BaseModel):
     latency_ms: int
 
 
-class MessageOut(BaseModel):
+class MessageOut(ApiSchema):
     id: uuid.UUID
     role: str
     content: str
@@ -78,7 +81,7 @@ class MessageOut(BaseModel):
     model_config = {"from_attributes": True, "protected_namespaces": ()}
 
 
-class MessageListOut(BaseModel):
+class MessageListOut(ApiSchema):
     """Paginated message window. Page 1 is always the most recent block."""
 
     items: list[MessageOut]
@@ -87,7 +90,7 @@ class MessageListOut(BaseModel):
     page_size: int
 
 
-class FavoriteQuestionCreate(BaseModel):
+class FavoriteQuestionCreate(ApiSchema):
     """Question text saved to the authenticated user's shortcuts."""
 
     question: str = Field(min_length=1, max_length=500)
@@ -103,7 +106,7 @@ class FavoriteQuestionCreate(BaseModel):
         return normalized
 
 
-class FavoriteQuestionOut(BaseModel):
+class FavoriteQuestionOut(ApiSchema):
     id: uuid.UUID
     question: str
     created_at: datetime
@@ -111,11 +114,11 @@ class FavoriteQuestionOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class FavoriteQuestionListOut(BaseModel):
+class FavoriteQuestionListOut(ApiSchema):
     items: list[FavoriteQuestionOut]
 
 
-class FeedbackRequest(BaseModel):
+class FeedbackRequest(ApiSchema):
     message_id: uuid.UUID
     feedback_type: str = Field(
         pattern="^(thumbs_up|thumbs_down|incorrect_citation|missing_info|other)$"
@@ -129,5 +132,5 @@ class FeedbackRequest(BaseModel):
         return self
 
 
-class FeedbackSubmitResponse(BaseModel):
+class FeedbackSubmitResponse(ApiSchema):
     status: str = "received"

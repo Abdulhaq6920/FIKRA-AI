@@ -33,8 +33,17 @@ export const chatApi = {
   ask: (question: string, conversation_id: string) =>
     api.post<ChatResponse>("/chat/ask", { question, conversation_id }),
 
-  askStream: (question: string, conversation_id: string, signal?: AbortSignal) =>
-    api.stream("/chat/ask/stream", { question, conversation_id }, signal),
+  askStream: (
+    question: string,
+    conversation_id: string,
+    client_message_id: string,
+    signal?: AbortSignal
+  ) =>
+    api.stream(
+      "/chat/ask/stream",
+      { question, conversation_id, client_message_id },
+      signal
+    ),
 
   cancelStream: (question: string, conversation_id: string) =>
     api.post<void>("/chat/ask/stream/cancel", { question, conversation_id }),

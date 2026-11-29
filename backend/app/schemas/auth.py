@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import uuid
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import EmailStr, Field, field_validator
+
+from app.schemas.base import ApiSchema
 
 
-class RegisterRequest(BaseModel):
+class RegisterRequest(ApiSchema):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(min_length=1, max_length=255)
@@ -23,28 +25,28 @@ class RegisterRequest(BaseModel):
         return v
 
 
-class LoginRequest(BaseModel):
+class LoginRequest(ApiSchema):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
     organization_id: uuid.UUID
 
 
-class TokenResponse(BaseModel):
+class TokenResponse(ApiSchema):
     access_token: str
     token_type: str = "bearer"
     expires_in: int  # seconds
 
 
-class RefreshRequest(BaseModel):
+class RefreshRequest(ApiSchema):
     refresh_token: str
 
 
-class PasswordResetInitRequest(BaseModel):
+class PasswordResetInitRequest(ApiSchema):
     email: EmailStr
     organization_id: uuid.UUID
 
 
-class PasswordResetCompleteRequest(BaseModel):
+class PasswordResetCompleteRequest(ApiSchema):
     token: str
     new_password: str = Field(min_length=8, max_length=128)
 
@@ -58,7 +60,7 @@ class PasswordResetCompleteRequest(BaseModel):
         return v
 
 
-class UserPublic(BaseModel):
+class UserPublic(ApiSchema):
     id: uuid.UUID
     email: str
     full_name: str
@@ -74,12 +76,12 @@ class UserPublic(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class PublicOrganization(BaseModel):
+class PublicOrganization(ApiSchema):
     """An organization that accepts public self-registration (name + id)."""
 
     id: uuid.UUID
     name: str
 
 
-class SignupOptionsResponse(BaseModel):
+class SignupOptionsResponse(ApiSchema):
     organizations: list[PublicOrganization]

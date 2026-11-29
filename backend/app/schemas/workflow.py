@@ -5,24 +5,26 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from app.schemas.base import ApiSchema
 
 
-class RoleRequestCreate(BaseModel):
+class RoleRequestCreate(ApiSchema):
     reason: str | None = Field(default=None, max_length=1000)
 
 
-class ReviewDecision(BaseModel):
+class ReviewDecision(ApiSchema):
     status: str = Field(pattern="^(approved|rejected)$")
     note: str | None = Field(default=None, max_length=1000)
 
 
-class FeedbackReviewUpdate(BaseModel):
+class FeedbackReviewUpdate(ApiSchema):
     status: str = Field(pattern="^(in_review|solved)$")
     note: str | None = Field(default=None, max_length=1000)
 
 
-class NotificationOut(BaseModel):
+class NotificationOut(ApiSchema):
     id: uuid.UUID
     notification_type: str
     title: str
@@ -34,7 +36,7 @@ class NotificationOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class NotificationListOut(BaseModel):
+class NotificationListOut(ApiSchema):
     items: list[NotificationOut]
     total: int
     page: int
@@ -42,7 +44,7 @@ class NotificationListOut(BaseModel):
     unread: int
 
 
-class AccessRequestOut(BaseModel):
+class AccessRequestOut(ApiSchema):
     id: uuid.UUID
     user_name: str
     user_email: str
@@ -53,16 +55,16 @@ class AccessRequestOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class AccessRequestListOut(BaseModel):
+class AccessRequestListOut(ApiSchema):
     items: list[AccessRequestOut]
     total: int
     page: int
     page_size: int
 
 
-class AccessRequestStatusOut(BaseModel):
+class AccessRequestStatusOut(ApiSchema):
     status: str
 
 
-class FeedbackReviewOut(BaseModel):
+class FeedbackReviewOut(ApiSchema):
     status: str

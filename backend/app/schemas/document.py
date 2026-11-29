@@ -5,10 +5,12 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from app.schemas.base import ApiSchema
 
 
-class DocumentOut(BaseModel):
+class DocumentOut(ApiSchema):
     id: uuid.UUID
     title: str
     original_filename: str
@@ -24,14 +26,14 @@ class DocumentOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class DocumentListResponse(BaseModel):
+class DocumentListResponse(ApiSchema):
     items: list[DocumentOut]
     total: int
     page: int
     page_size: int
 
 
-class BlobUploadFinalize(BaseModel):
+class BlobUploadFinalize(ApiSchema):
     """Metadata for a file uploaded directly to Vercel Blob by the browser."""
 
     pathname: str = Field(min_length=1, max_length=950)
@@ -39,7 +41,7 @@ class BlobUploadFinalize(BaseModel):
     size_bytes: int = Field(ge=1)
 
 
-class ProcessingJobOut(BaseModel):
+class ProcessingJobOut(ApiSchema):
     id: uuid.UUID
     document_id: uuid.UUID
     status: str
@@ -52,7 +54,7 @@ class ProcessingJobOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class ReindexResponse(BaseModel):
+class ReindexResponse(ApiSchema):
     """Accepted re-index job acknowledgement."""
 
     task_id: str
