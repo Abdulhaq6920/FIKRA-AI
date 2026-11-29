@@ -20,7 +20,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -46,7 +46,7 @@ from app.db.models.conversation import (
     MessageRole,
 )
 from app.db.models.user import OrganizationMembership, OrgRole, User
-from app.db.session import get_db
+from app.db.session import AsyncSessionLocal, get_db
 from app.providers.llm import LLMClient
 from app.schemas.chat import (
     ChatRequest,
@@ -73,6 +73,7 @@ logger = get_logger(__name__)
 # In-memory cancel registry: maps stream_key → asyncio.Event
 # stream_key = f"{user_id}:{conversation_id}"
 _cancel_events: dict[str, asyncio.Event] = {}
+_stream_tasks: set[asyncio.Task[None]] = set()
 
 
 @router.post("/conversations", response_model=ConversationOut, status_code=201)
@@ -315,9 +316,7 @@ async def cancel_stream(
 @router.post("/ask/stream")
 async def ask_stream(
     body: ChatRequest,
-    request: Request,
     ctx: CurrentUser,
-    db: AsyncSession = Depends(get_db),
     llm: LLMClient = Depends(get_llm_client),
 ) -> StreamingResponse:
     """Stream the RAG answer as Server-Sent Events."""
@@ -328,142 +327,155 @@ async def ask_stream(
     cancel_event = asyncio.Event()
     _cancel_events[stream_key] = cancel_event
 
-    rag = RAGService(db=db, llm=llm)
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+    user_id = user.id
+    user_message_id = body.client_message_id or uuid.uuid4()
 
-    async def event_stream() -> AsyncIterator[str]:
+    async def produce_answer() -> None:
+        nonlocal user_message_id
         answer_parts: list[str] = []
-        client_disconnected = False
-        user_message_id = body.client_message_id or uuid.uuid4()
         try:
-            conversation = await _get_conv_or_404(body.conversation_id, user.id, org_id, db)
-            user_message = await db.scalar(
-                select(Message).where(
-                    Message.id == user_message_id,
-                    Message.conversation_id == body.conversation_id,
-                    Message.organization_id == org_id,
-                    Message.user_id == user.id,
+            # Generation runs independently of the HTTP connection. A browser
+            # refresh closes the SSE response, but must not cancel the work or
+            # leave a permanently user-only conversation behind.
+            async with AsyncSessionLocal() as stream_db:
+                conversation = await _get_conv_or_404(
+                    body.conversation_id, user_id, org_id, stream_db
                 )
-            )
-            if (
-                user_message is None
-                or user_message.role != MessageRole.USER
-                or user_message.content != body.question
-            ):
-                if user_message is not None:
-                    user_message_id = uuid.uuid4()
-                user_message = Message(
-                    id=user_message_id,
-                    conversation_id=body.conversation_id,
-                    organization_id=org_id,
-                    user_id=user.id,
-                    role=MessageRole.USER,
-                    content=body.question,
-                )
-                db.add(user_message)
-                conversation.message_count += 1
-                await db.commit()
-
-            async for chunk in rag.answer_stream(
-                question=body.question,
-                conversation_id=body.conversation_id,
-                user_id=user.id,
-                organization_id=org_id,
-                include_restricted=role == OrgRole.ORG_ADMIN,
-                exclude_message_id=user_message_id,
-            ):
-                if cancel_event.is_set() or await request.is_disconnected():
-                    client_disconnected = True
-                    break
-                answer_parts.append(chunk)
-                # JSON protects newlines and other SSE-sensitive characters in
-                # model output. The frontend decodes one complete event at a time.
-                yield f"data: {json.dumps({'text': chunk})}\n\n"
-
-            answer = "".join(answer_parts)
-            result = rag.last_stream_result
-            if answer and not client_disconnected and result is not None:
-                citations_data = [
-                    {
-                        "source_number": citation.source_number,
-                        "document_id": citation.document_id,
-                        "document_title": citation.document_title,
-                        "page_number": citation.page_number,
-                        "section_heading": citation.section_heading,
-                        "excerpt": citation.excerpt,
-                        "chunk_id": citation.chunk_id,
-                        "retrieval_method": citation.retrieval_method,
-                        "similarity": citation.similarity,
-                    }
-                    for citation in result.citations
-                ]
-                assistant_message = Message(
-                    conversation_id=body.conversation_id,
-                    organization_id=org_id,
-                    user_id=user.id,
-                    role=MessageRole.ASSISTANT,
-                    content=answer,
-                    model_used=result.model_used or settings.active_llm_model,
-                    input_tokens=result.input_tokens,
-                    output_tokens=result.output_tokens,
-                    latency_ms=result.latency_ms,
-                    citations=citations_data or None,
-                )
-                db.add(assistant_message)
-                # Flush so the usage record can reference the assistant message.
-                await db.flush()
-
-                db.add(
-                    UsageRecord(
-                        organization_id=org_id,
-                        user_id=user.id,
-                        conversation_id=body.conversation_id,
-                        message_id=assistant_message.id,
-                        model=result.model_used or settings.active_llm_model,
-                        input_tokens=result.input_tokens,
-                        output_tokens=result.output_tokens,
-                        total_tokens=result.input_tokens + result.output_tokens,
-                        request_latency_ms=result.latency_ms,
-                        retrieval_latency_ms=result.retrieval_latency_ms,
+                user_message = await stream_db.scalar(
+                    select(Message).where(
+                        Message.id == user_message_id,
+                        Message.conversation_id == body.conversation_id,
+                        Message.organization_id == org_id,
+                        Message.user_id == user_id,
                     )
                 )
-
-                conversation = await db.get(Conversation, body.conversation_id)
-                if conversation:
+                if (
+                    user_message is None
+                    or user_message.role != MessageRole.USER
+                    or user_message.content != body.question
+                ):
+                    if user_message is not None:
+                        user_message_id = uuid.uuid4()
+                    stream_db.add(
+                        Message(
+                            id=user_message_id,
+                            conversation_id=body.conversation_id,
+                            organization_id=org_id,
+                            user_id=user_id,
+                            role=MessageRole.USER,
+                            content=body.question,
+                        )
+                    )
                     conversation.message_count += 1
-                await db.commit()
+                    await stream_db.commit()
 
-                # Final metadata event so the client can show citations and
-                # use the real message IDs (feedback) without reloading.
-                meta_event = {
-                    "meta": {
-                        "user_message_id": str(user_message_id),
-                        "assistant_message_id": str(assistant_message.id),
-                        "model_used": assistant_message.model_used,
-                        "citations": citations_data,
+                rag = RAGService(db=stream_db, llm=llm)
+                async for chunk in rag.answer_stream(
+                    question=body.question,
+                    conversation_id=body.conversation_id,
+                    user_id=user_id,
+                    organization_id=org_id,
+                    include_restricted=role == OrgRole.ORG_ADMIN,
+                    exclude_message_id=user_message_id,
+                ):
+                    if cancel_event.is_set():
+                        record_rag_outcome("cancelled")
+                        return
+                    answer_parts.append(chunk)
+                    # JSON protects newlines and other SSE-sensitive characters
+                    # in model output. The frontend decodes complete events.
+                    await queue.put(f"data: {json.dumps({'text': chunk})}\n\n")
+
+                answer = "".join(answer_parts)
+                result = rag.last_stream_result
+                if answer and result is not None:
+                    citations_data = [
+                        {
+                            "source_number": citation.source_number,
+                            "document_id": citation.document_id,
+                            "document_title": citation.document_title,
+                            "page_number": citation.page_number,
+                            "section_heading": citation.section_heading,
+                            "excerpt": citation.excerpt,
+                            "chunk_id": citation.chunk_id,
+                            "retrieval_method": citation.retrieval_method,
+                            "similarity": citation.similarity,
+                        }
+                        for citation in result.citations
+                    ]
+                    assistant_message = Message(
+                        conversation_id=body.conversation_id,
+                        organization_id=org_id,
+                        user_id=user_id,
+                        role=MessageRole.ASSISTANT,
+                        content=answer,
+                        model_used=result.model_used or settings.active_llm_model,
+                        input_tokens=result.input_tokens,
+                        output_tokens=result.output_tokens,
+                        latency_ms=result.latency_ms,
+                        citations=citations_data or None,
+                    )
+                    stream_db.add(assistant_message)
+                    await stream_db.flush()
+
+                    stream_db.add(
+                        UsageRecord(
+                            organization_id=org_id,
+                            user_id=user_id,
+                            conversation_id=body.conversation_id,
+                            message_id=assistant_message.id,
+                            model=result.model_used or settings.active_llm_model,
+                            input_tokens=result.input_tokens,
+                            output_tokens=result.output_tokens,
+                            total_tokens=result.input_tokens + result.output_tokens,
+                            request_latency_ms=result.latency_ms,
+                            retrieval_latency_ms=result.retrieval_latency_ms,
+                        )
+                    )
+
+                    conversation = await stream_db.get(Conversation, body.conversation_id)
+                    if conversation:
+                        conversation.message_count += 1
+                    await stream_db.commit()
+
+                    # Emit metadata only after the assistant row is committed.
+                    meta_event = {
+                        "meta": {
+                            "user_message_id": str(user_message_id),
+                            "assistant_message_id": str(assistant_message.id),
+                            "model_used": assistant_message.model_used,
+                            "citations": citations_data,
+                        }
                     }
-                }
-                yield f"data: {json.dumps(meta_event)}\n\n"
-                record_rag_outcome("success" if citations_data else "no_citations")
-            elif client_disconnected:
-                record_rag_outcome("cancelled")
+                    await queue.put(f"data: {json.dumps(meta_event)}\n\n")
+                    record_rag_outcome("success" if citations_data else "no_citations")
         except AppError as exc:
-            # Typed application errors carry a stable code and a user-safe
-            # message (e.g. the provider rate limit being reached).
             record_rag_outcome("app_error")
-            yield (
+            await queue.put(
                 "data: " + json.dumps({"error": exc.error_code, "message": exc.message}) + "\n\n"
             )
         except Exception as exc:
-            # Unexpected failures stay opaque to the client — the exception
-            # class name alone fingerprints internals; log details instead.
             record_rag_outcome("error")
             logger.exception("chat_stream_unexpected_error", error=str(exc)[:200])
             generic = {"error": "internal_error", "message": "Something went wrong."}
-            yield f"data: {json.dumps(generic)}\n\n"
+            await queue.put(f"data: {json.dumps(generic)}\n\n")
         finally:
-            # Always clean up the cancel event
-            _cancel_events.pop(stream_key, None)
-            yield "data: [DONE]\n\n"
+            if _cancel_events.get(stream_key) is cancel_event:
+                _cancel_events.pop(stream_key, None)
+            await queue.put("data: [DONE]\n\n")
+            await queue.put(None)
+
+    producer = asyncio.create_task(produce_answer())
+    _stream_tasks.add(producer)
+    producer.add_done_callback(_stream_tasks.discard)
+
+    async def event_stream() -> AsyncIterator[str]:
+        while True:
+            event = await queue.get()
+            if event is None:
+                break
+            yield event
 
     return StreamingResponse(
         event_stream(),
